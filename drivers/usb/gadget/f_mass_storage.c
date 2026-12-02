@@ -2719,6 +2719,7 @@ static int fsg_bind(struct usb_configuration *c, struct usb_function *f)
 		f->hs_descriptors = usb_copy_descriptors(fsg_hs_function);
 		if (unlikely(!f->hs_descriptors)) {
 			free(f->descriptors);
+			f->descriptors = NULL;
 			return -ENOMEM;
 		}
 	}
@@ -2731,7 +2732,9 @@ static int fsg_bind(struct usb_configuration *c, struct usb_function *f)
 		f->ss_descriptors = usb_copy_descriptors(fsg_ss_function);
 		if (unlikely(!f->ss_descriptors)) {
 			free(f->hs_descriptors);
+			f->hs_descriptors = NULL;
 			free(f->descriptors);
+			f->descriptors = NULL;
 			return -ENOMEM;
 		}
 	}

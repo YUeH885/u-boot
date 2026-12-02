@@ -34,6 +34,7 @@ struct dwc3_generic_priv {
 	struct phy_bulk phys;
 	struct gpio_desc *ulpi_reset;
 	struct clk ref_clk;
+	unsigned long last_orient_poll;
 };
 
 struct dwc3_generic_host_priv {
@@ -227,24 +228,31 @@ static int dwc3_generic_peripheral_remove(struct udevice *dev)
 	return dwc3_generic_remove(dev, priv);
 }
 
+#define DWC3_ORIENT_POLL_MS	50
+
 static int dwc3_gadget_handle_interrupts(struct udevice *dev)
 {
 	struct dwc3_generic_priv *priv = dev_get_priv(dev);
 	struct dwc3 *dwc3 = &priv->dwc3;
-	int i, changed = 0;
+	int i;
 
-	if (dwc3->gadget.speed != USB_SPEED_SUPER) {
+	if (dwc3->gadget.speed != USB_SPEED_SUPER &&
+	    get_timer(priv->last_orient_poll) >= DWC3_ORIENT_POLL_MS) {
+		priv->last_orient_poll = get_timer(0);
 		for (i = 0; i < priv->phys.count; i++) {
-			if (generic_phy_configure(&priv->phys.phys[i], NULL) == 1) {
-				changed = 1;
+			struct phy *phy = &priv->phys.phys[i];
+
+			if (generic_phy_configure(phy, NULL) == -EAGAIN) {
+				/* Stop the controller before cycling the PHY for orientation change. */
+				dwc3_gadget_run_stop(dwc3, 0, false);
+				generic_phy_power_off(phy);
+				generic_phy_exit(phy);
+				if (!generic_phy_init(phy))
+					generic_phy_power_on(phy);
+				udelay(100);
+				dwc3_gadget_run_stop(dwc3, 1, false);
 				break;
 			}
-		}
-
-		if (changed) {
-			dwc3_gadget_run_stop(dwc3, 0, false);
-			udelay(100);
-			dwc3_gadget_run_stop(dwc3, 1, false);
 		}
 	}
 
