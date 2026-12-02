@@ -309,6 +309,9 @@ struct qmp_combo {
 	struct udevice **vregs;
 	int num_vregs;
 	const struct qmp_phy_cfg *cfg;
+	struct udevice *spmi_bus;
+	u32 typec_usid;
+	u32 typec_pid;
 	int orientation;
 	int configured_orientation;
 };
@@ -365,13 +368,38 @@ static int qmp_combo_com_exit(struct qmp_combo *qmp)
 #define PM8150B_TYPEC_CC_ATTACHED	BIT(0)
 #define PM8150B_TYPEC_CC_ORIENTATION	BIT(1)
 
-static int qmp_combo_get_orientation(struct qmp_combo *qmp)
+static void qmp_combo_init_typec(struct qmp_combo *qmp)
 {
-	const char *mode = env_get("usb_orientation");
-	struct udevice *bus;
 	ofnode node;
 	u32 usid = PM8150B_USID;
 	u32 pid = PM8150B_TYPEC_PID;
+
+	qmp->typec_usid = usid;
+	qmp->typec_pid = pid;
+	qmp->spmi_bus = NULL;
+
+	if (!CONFIG_IS_ENABLED(SPMI_MSM) && !CONFIG_IS_ENABLED(DM_SPMI))
+		return;
+
+	node = ofnode_by_compatible(ofnode_null(), "qcom,pm8150b-typec");
+	if (ofnode_valid(node)) {
+		u32 base;
+		ofnode parent = ofnode_get_parent(node);
+
+		if (!ofnode_read_u32_index(parent, "reg", 0, &usid) &&
+		    !ofnode_read_u32_index(node, "reg", 0, &base)) {
+			qmp->typec_usid = usid;
+			qmp->typec_pid = base >> 8;
+		}
+	}
+
+	if (uclass_get_device(UCLASS_SPMI, 0, &qmp->spmi_bus))
+		qmp->spmi_bus = NULL;
+}
+
+static int qmp_combo_get_orientation(struct qmp_combo *qmp)
+{
+	const char *mode = env_get("usb_orientation");
 	int ret;
 
 	if (mode) {
@@ -381,25 +409,11 @@ static int qmp_combo_get_orientation(struct qmp_combo *qmp)
 			return 0;
 	}
 
-	if (!CONFIG_IS_ENABLED(SPMI_MSM) && !CONFIG_IS_ENABLED(DM_SPMI))
+	if (!qmp->spmi_bus)
 		return 0;
 
-	node = ofnode_by_compatible(ofnode_null(), "qcom,pm8150b-typec");
-	if (ofnode_valid(node)) {
-		u32 base;
-		ofnode parent = ofnode_get_parent(node);
-
-		if (!ofnode_read_u32_index(parent, "reg", 0, &usid)) {
-			if (!ofnode_read_u32_index(node, "reg", 0, &base))
-				pid = base >> 8;
-		}
-	}
-
-	ret = uclass_get_device(UCLASS_SPMI, 0, &bus);
-	if (ret)
-		return 0;
-
-	ret = spmi_reg_read(bus, usid, pid, PM8150B_TYPEC_MISC_STATUS);
+	ret = spmi_reg_read(qmp->spmi_bus, qmp->typec_usid, qmp->typec_pid,
+			    PM8150B_TYPEC_MISC_STATUS);
 	if (ret < 0)
 		return 0;
 
@@ -596,7 +610,6 @@ static int qmp_combo_configure(struct phy *phy, void *params)
 {
 	struct qmp_combo *qmp = dev_get_priv(phy->dev);
 	int orientation;
-	int ret;
 
 	if (params)
 		orientation = *(int *)params;
@@ -606,31 +619,9 @@ static int qmp_combo_configure(struct phy *phy, void *params)
 	if (orientation < 0 || orientation == qmp->configured_orientation)
 		return 0;
 
-	qmp_combo_usb_power_off(qmp);
-	ret = qmp_combo_com_exit(qmp);
-	if (ret) {
-		qmp->configured_orientation = -1;
-		return ret;
-	}
-
+	/* Signal the controller to stop and cycle the PHY for the new orientation. */
 	qmp->orientation = orientation;
-
-	ret = qmp_combo_com_init(qmp);
-	if (ret) {
-		qmp->configured_orientation = -1;
-		return ret;
-	}
-
-	ret = qmp_combo_usb_power_on(qmp);
-	if (ret) {
-		qmp->configured_orientation = -1;
-		qmp_combo_usb_power_off(qmp);
-		qmp_combo_com_exit(qmp);
-		return ret;
-	}
-
-	qmp->configured_orientation = orientation;
-	return 1;
+	return -EAGAIN;
 }
 
 static int qmp_combo_reset_init(struct qmp_combo *qmp)
@@ -760,6 +751,7 @@ static int qmp_combo_probe(struct udevice *dev)
 	}
 
 	qmp->configured_orientation = -1;
+	qmp_combo_init_typec(qmp);
 
 	ret = qmp_combo_parse_dt(qmp);
 
