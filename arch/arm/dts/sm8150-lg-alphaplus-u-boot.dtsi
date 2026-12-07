@@ -7,6 +7,18 @@
 
 #include <dt-bindings/phy/phy-qcom-qmp.h>
 
+/ {
+	reserved-memory {
+		/*
+		 * Keep LG ABL's 1 MiB ramoops backup target mapped in U-Boot
+		 * (no "no-map") while preventing LMB allocations from clobbering it.
+		 */
+		ramoops_mem: memory@b0000000 {
+			reg = <0 0xb0000000 0 0x00100000>;
+		};
+	};
+};
+
 &sdhc_2 {
 	clocks = <&gcc GCC_SDCC2_AHB_CLK>,
 		 <&gcc GCC_SDCC2_APPS_CLK>;
