@@ -6,6 +6,7 @@
  */
 
 #include <dt-bindings/phy/phy-qcom-qmp.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 
 / {
 	reserved-memory {
@@ -26,11 +27,29 @@
 };
 
 &usb_1_dwc3 {
+	reg = <0 0x0a600000 0 0xe000>;
 	dr_mode = "peripheral";
 	maximum-speed = "super-speed";
+	snps,usb31-short-u3-exit-quirk;
 	phys = <&usb_1_hsphy>,
 	       <&usb_1_qmpphy QMP_USB43DP_USB3_PHY>;
 	phy-names = "usb2-phy", "usb3-phy";
+};
+
+&usb_1_qmpphy {
+	vdda-phy-supply = <&vreg_l18a_0p9>;
+	vdda-pll-supply = <&vreg_l3c_1p2>;
+};
+
+&apps_rsc {
+	regulators-0 {
+		vreg_l18a_0p9: ldo18 {
+			regulator-name = "vreg_l18a_0p9";
+			regulator-min-microvolt = <912000>;
+			regulator-max-microvolt = <912000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
 };
 
 &vreg_l2a_3p1 {
