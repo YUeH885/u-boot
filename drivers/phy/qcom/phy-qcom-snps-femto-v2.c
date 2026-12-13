@@ -101,7 +101,7 @@ static int qcom_snps_hsphy_usb_init(struct phy *phy)
 				   USB2_PHY_USB_PHY_HS_PHY_CTRL_COMMON1,
 				   PLLBTUNE, PLLBTUNE);
 	qcom_snps_hsphy_write_mask(priv->base, USB2_PHY_USB_PHY_REFCLK_CTRL,
-				   REFCLK_SEL_DEFAULT, REFCLK_SEL_MASK);
+				   REFCLK_SEL_MASK, REFCLK_SEL_DEFAULT);
 	qcom_snps_hsphy_write_mask(priv->base,
 				   USB2_PHY_USB_PHY_HS_PHY_CTRL_COMMON1,
 				   VBUSVLDEXTSEL0, VBUSVLDEXTSEL0);
