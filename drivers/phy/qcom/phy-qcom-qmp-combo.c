@@ -124,9 +124,12 @@ static const struct qmp_phy_init_tbl sm8150_usb3_serdes_tbl[] = {
 static const struct qmp_phy_init_tbl sm8150_usb3_tx_tbl[] = {
 	QMP_PHY_INIT_CFG(QSERDES_V4_TX_RES_CODE_LANE_TX, 0x00),
 	QMP_PHY_INIT_CFG(QSERDES_V4_TX_RES_CODE_LANE_RX, 0x00),
+	QMP_PHY_INIT_CFG(QSERDES_V4_TX_RES_CODE_LANE_OFFSET_TX, 0x16),
+	QMP_PHY_INIT_CFG(QSERDES_V4_TX_RES_CODE_LANE_OFFSET_RX, 0x05),
 	QMP_PHY_INIT_CFG(QSERDES_V4_TX_LANE_MODE_1, 0xd5),
 	QMP_PHY_INIT_CFG(QSERDES_V4_TX_RCV_DETECT_LVL_2, 0x12),
-	QMP_PHY_INIT_CFG(QSERDES_V4_TX_PI_QEC_CTRL, 0x20),
+	QMP_PHY_INIT_CFG_LANE(QSERDES_V4_TX_PI_QEC_CTRL, 0x20, 1),
+	QMP_PHY_INIT_CFG_LANE(QSERDES_V4_TX_PI_QEC_CTRL, 0x01, 2),
 };
 
 static const struct qmp_phy_init_tbl sm8150_usb3_rx_tbl[] = {
@@ -172,11 +175,12 @@ static const struct qmp_phy_init_tbl sm8150_usb3_pcs_tbl[] = {
 	/* Lock Det settings */
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_LOCK_DETECT_CONFIG1, 0xd0),
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_LOCK_DETECT_CONFIG2, 0x07),
+	QMP_PHY_INIT_CFG(QPHY_V4_PCS_LOCK_DETECT_CONFIG3, 0x20),
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_LOCK_DETECT_CONFIG6, 0x13),
 
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_REFGEN_REQ_CONFIG1, 0x21),
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_RX_SIGDET_LVL, 0xaa),
-	QMP_PHY_INIT_CFG(QPHY_V4_PCS_CDR_RESET_TIME, 0x0a),
+	QMP_PHY_INIT_CFG(QPHY_V4_PCS_CDR_RESET_TIME, 0x0f),
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_ALIGN_DETECT_CONFIG1, 0x88),
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_ALIGN_DETECT_CONFIG2, 0x13),
 	QMP_PHY_INIT_CFG(QPHY_V4_PCS_PCS_TX_RX_CONFIG, 0x0c),
@@ -277,6 +281,8 @@ struct qmp_phy_cfg {
 	int num_vregs;
 	/* true, if PHY needs delay after POWER_DOWN */
 	bool has_pwrdn_delay;
+	/* true, if common reset must be held until USB PCS is configured */
+	bool hold_com_reset;
 };
 
 /* list of clocks required by phy */
@@ -425,6 +431,7 @@ static int qmp_combo_get_orientation(struct qmp_combo *qmp)
 
 static int qmp_combo_com_init(struct qmp_combo *qmp)
 {
+	const struct qmp_phy_cfg *cfg = qmp->cfg;
 	void __iomem *com = qmp->com;
 	u32 val;
 	int ret, i;
@@ -467,6 +474,12 @@ static int qmp_combo_com_init(struct qmp_combo *qmp)
 
 	/* Common block register writes */
 	qphy_setbits(com, QPHY_V3_DP_COM_POWER_DOWN_CTRL, SW_PWRDN);
+	if (cfg->hold_com_reset) {
+		/* Port and mode selection require powered PCS with COM held in reset. */
+		qphy_setbits(com, QPHY_V3_DP_COM_SW_RESET, SW_RESET);
+		qphy_setbits(qmp->pcs, QPHY_V4_PCS_POWER_DOWN_CONTROL, SW_PWRDN);
+	}
+
 	qphy_setbits(com, QPHY_V3_DP_COM_RESET_OVRD_CTRL,
 		     SW_DPPHY_RESET_MUX | SW_DPPHY_RESET |
 		     SW_USB3PHY_RESET_MUX | SW_USB3PHY_RESET);
@@ -489,7 +502,8 @@ static int qmp_combo_com_init(struct qmp_combo *qmp)
 
 	qphy_clrbits(com, QPHY_V3_DP_COM_SWI_CTRL, 0x03);
 
-	qphy_clrbits(com, QPHY_V3_DP_COM_SW_RESET, SW_RESET);
+	if (!cfg->hold_com_reset)
+		qphy_clrbits(com, QPHY_V3_DP_COM_SW_RESET, SW_RESET);
 
 	return 0;
 }
@@ -536,6 +550,9 @@ static int qmp_combo_usb_power_on(struct qmp_combo *qmp)
 
 	if (cfg->has_pwrdn_delay)
 		udelay(20);
+
+	if (cfg->hold_com_reset)
+		qphy_clrbits(qmp->com, QPHY_V3_DP_COM_SW_RESET, SW_RESET);
 
 	/* Pull PHY out of reset */
 	qphy_clrbits(pcs, QPHY_V4_PCS_SW_RESET, SW_RESET);
@@ -792,6 +809,7 @@ static const struct qmp_phy_cfg sm8150_usb3dpphy_cfg = {
 	.num_vregs		= ARRAY_SIZE(qmp_phy_vreg_l),
 
 	.has_pwrdn_delay	= true,
+	.hold_com_reset		= true,
 };
 
 static int qmp_combo_xlate(struct phy *phy, struct ofnode_phandle_args *args)
