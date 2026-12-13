@@ -141,6 +141,11 @@
 #define DWC3_OEVTEN		0xcc0C
 #define DWC3_OSTS		0xcc10
 
+/* DWC_usb31 Link Registers */
+#define DWC31_LU3LFPSRXTIM	0xd010
+#define DWC31_LU3LFPSRXTIM_GEN2_EXIT_RSP	GENMASK(23, 16)
+#define DWC31_LU3LFPSRXTIM_GEN1_EXIT_RSP	GENMASK(7, 0)
+
 /* Bit fields */
 
 /* Global SoC Bus Configuration INCRx Register 0 */
@@ -742,6 +747,7 @@ struct dwc3_scratchpad_array {
  * @del_p1p2p3_quirk: set if we enable delay p1p2p3 quirk
  * @del_phy_power_chg_quirk: set if we enable delay phy power change quirk
  * @lfps_filter_quirk: set if we enable LFPS filter quirk
+ * @usb31_short_u3_exit_quirk: shorten the U3 LFPS response timers on DWC_usb31 1.70a
  * @rx_detect_poll_quirk: set if we enable rx_detect to polling lfps quirk
  * @dis_u3_susphy_quirk: set if we disable usb3 suspend phy
  * @dis_u2_susphy_quirk: set if we disable usb2 suspend phy
@@ -909,6 +915,7 @@ struct dwc3 {
 	unsigned                del_p1p2p3_quirk:1;
 	unsigned		del_phy_power_chg_quirk:1;
 	unsigned		lfps_filter_quirk:1;
+	unsigned		usb31_short_u3_exit_quirk:1;
 	unsigned		rx_detect_poll_quirk:1;
 	unsigned		dis_u3_susphy_quirk:1;
 	unsigned		dis_u2_susphy_quirk:1;

@@ -52,6 +52,7 @@ static int dwc3_generic_probe(struct udevice *dev,
 	struct dwc3 *dwc3 = &priv->dwc3;
 	struct dwc3_glue_data *glue = dev_get_plat(dev->parent);
 	struct clk __maybe_unused clk;
+	size_t reg_size = DWC3_OTG_REGS_END + 1;
 
 	dwc3->dev = dev;
 	dwc3->maximum_speed = plat->maximum_speed;
@@ -138,7 +139,9 @@ static int dwc3_generic_probe(struct udevice *dev,
 	if (device_is_compatible(dev->parent, "rockchip,rk3399-dwc3"))
 		reset_deassert_bulk(&glue->resets);
 
-	priv->base = map_physmem(plat->base, DWC3_OTG_REGS_END, MAP_NOCACHE);
+	if (dwc3->usb31_short_u3_exit_quirk)
+		reg_size = DWC31_LU3LFPSRXTIM + sizeof(u32);
+	priv->base = map_physmem(plat->base, reg_size, MAP_NOCACHE);
 	dwc3->regs = priv->base + DWC3_GLOBALS_REGS_START;
 
 	rc =  dwc3_init(dwc3);

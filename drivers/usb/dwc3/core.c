@@ -616,6 +616,21 @@ static bool dwc3_core_is_valid(struct dwc3 *dwc)
 	return true;
 }
 
+static void dwc3_configure_u3_exit_timing(struct dwc3 *dwc)
+{
+	u32 reg;
+
+	if (!dwc->usb31_short_u3_exit_quirk || !DWC3_VER_IS(DWC31, 170A))
+		return;
+
+	reg = dwc3_readl(dwc->regs, DWC31_LU3LFPSRXTIM);
+	reg &= ~(DWC31_LU3LFPSRXTIM_GEN2_EXIT_RSP |
+		 DWC31_LU3LFPSRXTIM_GEN1_EXIT_RSP);
+	reg |= FIELD_PREP(DWC31_LU3LFPSRXTIM_GEN2_EXIT_RSP, 6) |
+	       FIELD_PREP(DWC31_LU3LFPSRXTIM_GEN1_EXIT_RSP, 5);
+	dwc3_writel(dwc->regs, DWC31_LU3LFPSRXTIM, reg);
+}
+
 /**
  * dwc3_core_init - Low-level initialization of DWC3 Core
  * @dwc: Pointer to our controller context structure
@@ -657,6 +672,8 @@ static int dwc3_core_init(struct dwc3 *dwc)
 	ret = dwc3_core_soft_reset(dwc);
 	if (ret)
 		goto err0;
+
+	dwc3_configure_u3_exit_timing(dwc);
 
 	reg = dwc3_readl(dwc->regs, DWC3_GCTL);
 	reg &= ~DWC3_GCTL_SCALEDOWN_MASK;
@@ -1120,6 +1137,8 @@ void dwc3_of_parse(struct dwc3 *dwc)
 				"snps,disable_scramble_quirk");
 	dwc->u2exit_lfps_quirk = dev_read_bool(dev,
 				"snps,u2exit_lfps_quirk");
+	dwc->usb31_short_u3_exit_quirk =
+		dev_read_bool(dev, "snps,usb31-short-u3-exit-quirk");
 	dwc->u2ss_inp3_quirk = dev_read_bool(dev,
 				"snps,u2ss_inp3_quirk");
 	dwc->req_p1p2p3_quirk = dev_read_bool(dev,
